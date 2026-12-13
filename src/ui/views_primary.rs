@@ -15,6 +15,7 @@ use egui_extras::{Column, Size, StripBuilder, TableBuilder};
 
 use crate::parsers::vdf_binary::LaunchOptionsService;
 use crate::services::cloud_redirect_service::CloudRedirectStatus;
+use crate::services::plugin_log::PluginLog;
 use crate::services::protocol_service::ProtocolService;
 use crate::ui::app::{LuaToolsApp, PendingConfirmAction};
 use crate::ui::state::{AcquireTab, ActiveView, AppMessage, SettingsSubTab, ToastKind};
@@ -1224,10 +1225,19 @@ impl LuaToolsApp {
                                                             avail_providers.first().cloned()
                                                         });
                                                     if let Some(src) = chosen {
+                                                        PluginLog::global().info(
+                                                            Some("GUI-Button"),
+                                                            &format!("Install Game CLICKED: app_id={} source={}", aid, src),
+                                                        );
                                                         self.start_acquire_download(
                                                             aid,
                                                             src,
                                                             ui.ctx(),
+                                                        );
+                                                    } else {
+                                                        PluginLog::global().warn(
+                                                            Some("GUI-Button"),
+                                                            &format!("Install Game CLICKED but no provider selected: app_id={} selected={:?} available={:?}", aid, self.acquire_selected_source, avail_providers),
                                                         );
                                                     }
                                                 }

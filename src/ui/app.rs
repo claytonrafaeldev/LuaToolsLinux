@@ -45,6 +45,7 @@ use crate::services::manifest_binding_service::ManifestBindingService;
 use crate::services::millennium_service::MillenniumService;
 use crate::services::mode_migration::ModeMigration;
 use crate::services::play_unowned_service::PlayUnownedService;
+use crate::services::plugin_log::PluginLog;
 use crate::services::protocol_service::ProtocolService;
 use crate::services::settings_service::SettingsService;
 use crate::services::slssteam_service::SlssteamService;
@@ -2135,13 +2136,26 @@ impl LuaToolsApp {
     }
 
     pub fn start_acquire_download(&mut self, app_id: u32, source: String, ctx: &egui::Context) {
+        PluginLog::global().info(
+            Some("GUI-Download"),
+            &format!(
+                "start_acquire_download: app_id={} source={} lua_installer={} signed_in={} silent={}",
+                app_id,
+                source,
+                self.lua_installer.is_some(),
+                self.auth_service.is_signed_in(),
+                self.silent_install_app_ids.contains(&app_id)
+            ),
+        );
         if self.lua_installer.is_none() {
             let msg = "Steam installation not detected.";
+            PluginLog::global().warn(Some("GUI-Download"), &format!("start_acquire_download ABORTED: {}", msg));
             self.acquire_status = msg.into();
             self.notify(msg, ToastKind::Warning);
             return;
         }
         if source != "hubcap" && !self.auth_service.is_signed_in() {
+            PluginLog::global().warn(Some("GUI-Download"), &format!("start_acquire_download ABORTED (no auth for source {})", source));
             let msg =
                 "Sign in with Discord in Settings › Account first (or configure a Hubcap key).";
             self.acquire_status = msg.into();
@@ -2258,6 +2272,10 @@ impl LuaToolsApp {
                     Ok(path) => {
                         let bytes = fs::metadata(&path).ok().map(|m| m.len());
                         qctx.report_progress(1.0, "Downloaded", bytes);
+                        PluginLog::global().info(
+                            Some("GUI-Download"),
+                            &format!("download_runner SUCCESS: app_id={} source={} path={:?} bytes={:?}", app_id, source_for_runner, path, bytes),
+                        );
                         let _ = tx.send(AppMessage::AcquireInstallFinished {
                             app_id,
                             ok: true,
@@ -2269,6 +2287,10 @@ impl LuaToolsApp {
                         Ok(bytes)
                     }
                     Err(e) => {
+                        PluginLog::global().error(
+                            Some("GUI-Download"),
+                            &format!("download_runner FAILED: app_id={} source={} err={}", app_id, source_for_runner, e),
+                        );
                         let _ = tx.send(AppMessage::AcquireInstallFinished {
                             app_id,
                             ok: false,
@@ -4412,6 +4434,13 @@ impl LuaToolsApp {
                     self.active_acquire_task_id = None;
                     let was_silent = self.silent_install_app_ids.remove(&app_id);
                     let game_title = self.resolve_game_title(app_id);
+                    PluginLog::global().info(
+                        Some("GUI-Download"),
+                        &format!(
+                            "AcquireInstallFinished: app_id={} ok={} source={} msg={}",
+                            app_id, ok, source, msg
+                        ),
+                    );
                     if ok {
                         if let (Some(dl), Some(installer)) =
                             (downloaded_path, self.lua_installer.clone())

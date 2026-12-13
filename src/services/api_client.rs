@@ -13,6 +13,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::services::auth_service::{AuthService, API_BASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL};
+use crate::services::plugin_log::PluginLog;
 use crate::services::doh_resolver::DohResolver;
 use crate::services::proxied_file_downloader::ProxiedFileDownloader;
 
@@ -943,7 +944,14 @@ impl LuaToolsApiClient {
     where
         F: FnMut(f32, String),
     {
-        let token = self.auth.get_valid_access_token()?;
+        PluginLog::global().info(Some("API-Download"), &format!("auth_download: path={} fallback_path={}", path, fallback_path.display()));
+        let token = match self.auth.get_valid_access_token() {
+            Ok(t) => t,
+            Err(e) => {
+                PluginLog::global().error(Some("API-Download"), &format!("auth_download: token acquisition failed: {}", e));
+                return Err(e);
+            }
+        };
         if let Some(parent) = fallback_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -953,19 +961,28 @@ impl LuaToolsApiClient {
             .set("Authorization", &format!("Bearer {}", token))
             .call()
         {
-            Ok(r) => r,
+            Ok(r) => {
+                PluginLog::global().info(Some("API-Download"), &format!("auth_download: HTTP {} for {}", r.status(), url));
+                r
+            }
             Err(ureq::Error::Status(401, _)) => {
+                PluginLog::global().error(Some("API-Download"), "auth_download: HTTP 401 (session expired)");
                 return Err("Session expired. Please sign in again.".into())
             }
             Err(ureq::Error::Status(code, err_resp)) => {
                 if let Ok(v) = err_resp.into_json::<Value>() {
                     if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
+                        PluginLog::global().error(Some("API-Download"), &format!("auth_download: HTTP {} error={}", code, err));
                         return Err(err.to_string());
                     }
                 }
+                PluginLog::global().error(Some("API-Download"), &format!("auth_download: HTTP {} for {}", code, url));
                 return Err(format!("Download failed (HTTP {}).", code));
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                PluginLog::global().error(Some("API-Download"), &format!("auth_download: request failed for {}: {}", url, e));
+                return Err(e.to_string())
+            }
         };
 
         let cd = resp.header("content-disposition").unwrap_or("");
@@ -979,6 +996,7 @@ impl LuaToolsApiClient {
         };
 
         stream_response_to_file(resp, &out, &mut progress_cb)?;
+        PluginLog::global().info(Some("API-Download"), &format!("auth_download: SUCCESS -> {}", out.display()));
         Ok(out)
     }
 }

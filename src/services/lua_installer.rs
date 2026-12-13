@@ -1178,7 +1178,16 @@ impl LuaInstaller {
                     .or_default()
                     .insert(entry.id, dlc_name);
             }
-            if let Some(ref gid) = entry.manifest_id {
+            // LNX-FIX: when `auto_update_apps` is enabled, `install_lua` comments out the
+            // `setManifestid` lines *before* parsing, so the GID lands in
+            // `commented_manifest_id` rather than `manifest_id`. SLSsteam still needs the
+            // manifest GID in `ManifestIds` for the app to resolve as installable (otherwise it
+            // shows "purchase"). Fall back to the commented pin so the override is always synced.
+            if let Some(gid) = entry
+                .manifest_id
+                .as_ref()
+                .or(entry.commented_manifest_id.as_ref())
+            {
                 sls.set_manifest_override(entry.id, gid.clone());
             }
         }

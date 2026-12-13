@@ -1020,7 +1020,12 @@ fn normalize_source_name(raw: &str) -> String {
     } else if lower.contains("morrenus") || lower.contains("sadie") {
         "morrenus".into()
     } else {
-        lower
+        // Capitalize first letter for API (lua.tools expects "Luie", not "luie")
+        let mut chars = lower.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
     }
 }
 
